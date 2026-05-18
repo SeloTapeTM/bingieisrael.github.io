@@ -1,0 +1,774 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WFH Rotation Tracker</title>
+  <script src="https://alcdn.msauth.net/browser/3.0.0/js/msal-browser.min.js"></script>
+  <style>
+    :root {
+      --blue:        #0078d4;
+      --blue-dark:   #005a9e;
+      --blue-light:  #eff6fc;
+      --green:       #107c10;
+      --green-light: #dff6dd;
+      --orange:      #ca5010;
+      --orange-light:#fff4ce;
+      --red:         #d13438;
+      --red-light:   #fde7e9;
+      --gray-50:  #fafafa;
+      --gray-100: #f3f3f3;
+      --gray-200: #e5e5e5;
+      --gray-400: #aaa;
+      --gray-600: #666;
+      --gray-900: #1b1b1b;
+      --r-sm: 4px;
+      --r:    8px;
+      --r-lg: 12px;
+      --sh-sm: 0 1px 3px rgba(0,0,0,.08);
+      --sh:    0 2px 8px rgba(0,0,0,.12);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--gray-100);
+      color: var(--gray-900);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    /* ── Buttons ──────────────────────────────────────────────────── */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 16px; border: none; border-radius: var(--r-sm);
+      font-size: 14px; font-weight: 600; cursor: pointer;
+      transition: background .15s, opacity .15s; text-decoration: none;
+    }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-primary  { background: var(--blue); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--blue-dark); }
+    .btn-secondary { background: var(--gray-200); color: var(--gray-900); }
+    .btn-secondary:hover:not(:disabled) { background: #d0d0d0; }
+    .btn-ghost { background: transparent; color: var(--blue); border: 1px solid var(--blue); }
+    .btn-ghost:hover:not(:disabled) { background: var(--blue-light); }
+    .btn-sm { padding: 5px 10px; font-size: 13px; }
+    .btn-icon { padding: 6px 8px; }
+
+    /* ── Forms ────────────────────────────────────────────────────── */
+    .form-group  { margin-bottom: 16px; }
+    .form-label  { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; color: var(--gray-600); }
+    .form-input  { width: 100%; padding: 8px 12px; border: 1px solid var(--gray-200); border-radius: var(--r-sm); font-size: 14px; transition: border-color .15s, box-shadow .15s; font-family: inherit; }
+    .form-input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 2px rgba(0,120,212,.15); }
+    .form-hint   { font-size: 12px; color: var(--gray-600); margin-top: 3px; }
+    select.form-input { cursor: pointer; }
+
+    /* ── Cards ────────────────────────────────────────────────────── */
+    .card        { background: #fff; border-radius: var(--r); box-shadow: var(--sh-sm); padding: 24px; }
+    .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .card-title  { font-size: 16px; font-weight: 600; }
+
+    /* ── Badges ───────────────────────────────────────────────────── */
+    .badge         { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+    .badge-pending { background: var(--orange-light); color: var(--orange); }
+    .badge-cleared { background: var(--green-light);  color: var(--green); }
+    .badge-overdue { background: var(--red-light);    color: var(--red); }
+
+    /* ── Alerts ───────────────────────────────────────────────────── */
+    .alert         { padding: 12px 16px; border-radius: var(--r-sm); font-size: 14px; margin-bottom: 16px; }
+    .alert-error   { background: var(--red-light);    color: var(--red);    border-left: 3px solid var(--red); }
+    .alert-info    { background: var(--blue-light);   color: var(--blue);   border-left: 3px solid var(--blue); }
+    .alert-warning { background: var(--orange-light); color: var(--orange); border-left: 3px solid var(--orange); }
+
+    /* ── Header ───────────────────────────────────────────────────── */
+    .app-header {
+      background: var(--blue); color: #fff;
+      padding: 0 24px; height: 56px;
+      display: flex; align-items: center; justify-content: space-between;
+      position: sticky; top: 0; z-index: 100;
+    }
+    .app-header-title { font-size: 17px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+    .app-header-right { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+    .header-btn { background: rgba(255,255,255,.15); color: #fff; border: 1px solid rgba(255,255,255,.3); }
+    .header-btn:hover { background: rgba(255,255,255,.25); }
+
+    /* ── Main ─────────────────────────────────────────────────────── */
+    .main { max-width: 920px; margin: 0 auto; padding: 28px 16px; }
+
+    /* ── Centred layout (setup / sign-in) ─────────────────────────── */
+    .centred-layout { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .centred-box { background: #fff; border-radius: var(--r-lg); box-shadow: var(--sh); padding: 40px; max-width: 540px; width: 100%; }
+    .centred-box.narrow { max-width: 400px; text-align: center; }
+
+    /* ── App icon ─────────────────────────────────────────────────── */
+    .app-icon { width: 48px; height: 48px; background: var(--blue); border-radius: var(--r); display: flex; align-items: center; justify-content: center; margin-bottom: 20px; }
+
+    /* ── Steps (setup guide) ──────────────────────────────────────── */
+    details { padding: 16px; background: var(--blue-light); border-radius: var(--r); border: 1px solid #cde8f6; margin-bottom: 24px; }
+    details summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--blue); user-select: none; }
+    details[open] summary { margin-bottom: 12px; }
+    .steps { list-style: none; margin-top: 4px; }
+    .steps li { display: flex; gap: 12px; margin-bottom: 14px; font-size: 14px; line-height: 1.5; }
+    .steps li:last-child { margin-bottom: 0; }
+    .step-num { width: 22px; height: 22px; border-radius: 50%; background: var(--blue); color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 2px; }
+    code { font-size: 12px; background: #fff; padding: 1px 5px; border-radius: 3px; border: 1px solid #cde8f6; font-family: 'Cascadia Code', 'Consolas', monospace; word-break: break-all; }
+
+    /* ── Summary strip ────────────────────────────────────────────── */
+    .summary-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 24px; }
+    .summary-card { background: #fff; border-radius: var(--r); padding: 18px; box-shadow: var(--sh-sm); text-align: center; }
+    .summary-num { font-size: 36px; font-weight: 700; line-height: 1; }
+    .summary-label { font-size: 12px; color: var(--gray-600); margin-top: 5px; }
+    .num-pending { color: var(--orange); }
+    .num-overdue { color: var(--red); }
+    .num-cleared { color: var(--green); }
+
+    /* ── Tabs ─────────────────────────────────────────────────────── */
+    .tabs { display: flex; border-bottom: 2px solid var(--gray-200); margin-bottom: 20px; }
+    .tab { padding: 8px 16px; font-size: 14px; font-weight: 600; cursor: pointer; color: var(--gray-600); border-bottom: 2px solid transparent; margin-bottom: -2px; transition: color .15s, border-color .15s; }
+    .tab.active { color: var(--blue); border-bottom-color: var(--blue); }
+    .tab:hover:not(.active) { color: var(--gray-900); }
+
+    /* ── Rotation table ───────────────────────────────────────────── */
+    .rotation-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .rotation-table th { text-align: left; padding: 8px 12px; color: var(--gray-600); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; border-bottom: 2px solid var(--gray-200); }
+    .rotation-table td { padding: 11px 12px; border-bottom: 1px solid var(--gray-100); vertical-align: middle; }
+    .rotation-table tr:last-child td { border-bottom: none; }
+    .rotation-table tbody tr:hover td { background: var(--gray-50); }
+
+    /* ── Avatar ───────────────────────────────────────────────────── */
+    .avatar { width: 30px; height: 30px; border-radius: 50%; color: #fff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .person-cell { display: flex; align-items: center; gap: 8px; }
+
+    /* ── Empty state ──────────────────────────────────────────────── */
+    .empty-state { text-align: center; padding: 52px 24px; color: var(--gray-400); }
+    .empty-state p { font-size: 15px; margin-top: 10px; }
+
+    /* ── Settings panel ───────────────────────────────────────────── */
+    .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 200; display: flex; justify-content: flex-end; }
+    .settings-panel { background: #fff; width: 380px; height: 100%; overflow-y: auto; padding: 28px 24px; animation: slide-in .2s ease; }
+    @keyframes slide-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+    .settings-panel h2 { font-size: 18px; font-weight: 600; }
+    .section-sep { border: none; border-top: 1px solid var(--gray-200); margin: 20px 0; }
+    .section-heading { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; color: var(--gray-600); margin-bottom: 12px; }
+
+    /* ── Spinner / loading ────────────────────────────────────────── */
+    .spinner { width: 32px; height: 32px; border: 3px solid var(--gray-200); border-top-color: var(--blue); border-radius: 50%; animation: spin .7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-view { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 80px 24px; color: var(--gray-600); font-size: 14px; }
+
+    /* ── Misc ─────────────────────────────────────────────────────── */
+    .footer-note { margin-top: 18px; text-align: center; font-size: 12px; color: var(--gray-400); }
+
+    @media (max-width: 600px) {
+      .summary-row { grid-template-columns: 1fr 1fr; }
+      .settings-panel { width: 100%; }
+      .app-header { padding: 0 14px; }
+      .main { padding: 16px 12px; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div class="loading-view"><div class="spinner"></div><span>Starting…</span></div>
+</div>
+
+<script>
+'use strict';
+
+// ── Constants ────────────────────────────────────────────────────────────────
+const STORAGE_KEY = 'wfh_tracker_cfg';
+const GRAPH = 'https://graph.microsoft.com/v1.0';
+const SCOPES = ['User.Read', 'Team.ReadBasic.All', 'Schedule.Read.All', 'TeamMember.Read.All'];
+
+const DEFAULT_OFFICE_KWS = ['office', 'on-site', 'on site', 'in office', 'onsite'];
+const DEFAULT_WFH_KWS    = ['home', 'wfh', 'remote', 'work from home', 'from home'];
+
+// ── Config (localStorage) ─────────────────────────────────────────────────────
+function loadCfg() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; }
+  catch { return {}; }
+}
+function saveCfg(c) { localStorage.setItem(STORAGE_KEY, JSON.stringify(c)); }
+
+// ── App state ─────────────────────────────────────────────────────────────────
+const S = {
+  cfg:          loadCfg(),
+  msal:         null,
+  account:      null,
+  teams:        [],
+  rotation:     [],
+  loading:      false,
+  loadMsg:      'Loading…',
+  error:        null,
+  activeTab:    'pending',
+  settingsOpen: false,
+};
+
+// ── MSAL ──────────────────────────────────────────────────────────────────────
+function buildMsal(cfg) {
+  return new msal.PublicClientApplication({
+    auth: {
+      clientId:    cfg.clientId,
+      authority:   `https://login.microsoftonline.com/${cfg.tenantId}`,
+      redirectUri: location.href.split('?')[0].split('#')[0],
+    },
+    cache: { cacheLocation: 'sessionStorage', storeAuthStateInCookie: true },
+  });
+}
+
+async function getToken() {
+  const acct = S.msal.getAllAccounts()[0];
+  if (!acct) throw new Error('Not signed in.');
+  try {
+    return (await S.msal.acquireTokenSilent({ scopes: SCOPES, account: acct })).accessToken;
+  } catch {
+    return (await S.msal.acquireTokenPopup({ scopes: SCOPES })).accessToken;
+  }
+}
+
+// ── Graph helpers ─────────────────────────────────────────────────────────────
+async function gGet(path) {
+  const token = await getToken();
+  const res = await fetch(`${GRAPH}${path}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try { msg = (await res.json()).error?.message || msg; } catch {}
+    throw new Error(msg);
+  }
+  return res.json();
+}
+
+async function gGetAll(path) {
+  const token = await getToken();
+  const items = [];
+  let url = `${GRAPH}${path}`;
+  while (url) {
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try { msg = (await res.json()).error?.message || msg; } catch {}
+      throw new Error(msg);
+    }
+    const data = await res.json();
+    items.push(...(data.value || []));
+    url = data['@odata.nextLink'] || null;
+  }
+  return items;
+}
+
+// ── Date helpers ──────────────────────────────────────────────────────────────
+function weekMon(d) {
+  const x = new Date(d);
+  const day = x.getDay();
+  x.setDate(x.getDate() - (day === 0 ? 6 : day - 1));
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+function addDays(d, n) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+function fmtDate(d) {
+  return new Date(d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function fmtWeek(mon) {
+  const sun = addDays(mon, 6);
+  return `${mon.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ` +
+         `${sun.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}`;
+}
+
+// ── Shift analysis ────────────────────────────────────────────────────────────
+function shiftStart(sh) {
+  return new Date((sh.sharedShift || sh.draftShift || {}).startDateTime || 0);
+}
+
+function shiftText(sh) {
+  const s = sh.sharedShift || sh.draftShift || {};
+  return `${s.displayName || ''} ${s.notes || ''}`.toLowerCase();
+}
+
+function matchesKeywords(sh, kws) {
+  const t = shiftText(sh);
+  return kws.some(k => t.includes(k.toLowerCase()));
+}
+
+function analyzeRotation(shifts, memberMap) {
+  const officeKws = S.cfg.officeKeywords || DEFAULT_OFFICE_KWS;
+  const wfhKws    = S.cfg.wfhKeywords    || DEFAULT_WFH_KWS;
+
+  // Index all shifts by userId for fast lookup
+  const byUser = {};
+  for (const sh of shifts) {
+    (byUser[sh.userId] = byUser[sh.userId] || []).push(sh);
+  }
+
+  const results = [];
+  for (const sh of shifts) {
+    const d = shiftStart(sh);
+    if (d.getDay() !== 3) continue;                     // Wednesdays only
+    if (!matchesKeywords(sh, officeKws)) continue;      // Must be office shift
+
+    const userId   = sh.userId;
+    const userName = memberMap[userId] || userId;
+    // Comp window: Thursday same week → Sunday of the following week
+    const compStart   = addDays(d, 1);
+    const compEnd     = addDays(weekMon(d), 13); // Mon of this week + 13 days = Sun next week
+
+    const compShift = (byUser[userId] || []).find(s => {
+      const sd = shiftStart(s);
+      return sd > compStart && sd <= compEnd && matchesKeywords(s, wfhKws);
+    });
+
+    const today  = new Date();
+    const status = compShift ? 'cleared' : today > compEnd ? 'overdue' : 'pending';
+
+    results.push({
+      userId, userName,
+      wednesdayDate: d,
+      compDate:      compShift ? shiftStart(compShift) : null,
+      compDeadline:  compEnd,
+      status,
+    });
+  }
+
+  return results.sort((a, b) => b.wednesdayDate - a.wednesdayDate);
+}
+
+// ── Data loaders ──────────────────────────────────────────────────────────────
+async function loadTeams() {
+  const data = await gGet('/me/joinedTeams');
+  S.teams = data.value || [];
+}
+
+async function loadData() {
+  S.loading = true; S.error = null; S.loadMsg = 'Fetching shifts from Teams…';
+  render();
+  try {
+    const teamId = S.cfg.teamId;
+    S.loadMsg = 'Loading team members…';
+    render();
+    const members = await gGetAll(`/teams/${teamId}/members`);
+    const memberMap = {};
+    for (const m of members) memberMap[m.userId || m.id] = m.displayName;
+
+    S.loadMsg = 'Fetching shift schedule…';
+    render();
+    const allShifts = await gGetAll(`/teams/${teamId}/schedule/shifts`);
+
+    // Last 6 weeks → next 2 weeks
+    const rangeStart = addDays(weekMon(new Date()), -42);
+    const rangeEnd   = addDays(weekMon(new Date()), 21);
+    const shifts = allShifts.filter(sh => {
+      const d = shiftStart(sh);
+      return d >= rangeStart && d <= rangeEnd;
+    });
+
+    S.rotation = analyzeRotation(shifts, memberMap);
+  } catch (err) {
+    S.error = err.message;
+  }
+  S.loading = false;
+  render();
+}
+
+// ── UI helpers ────────────────────────────────────────────────────────────────
+function initials(name) {
+  if (!name) return '?';
+  return name.split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+}
+
+const AVATAR_COLORS = ['#0078d4','#107c10','#ca5010','#8764b8','#038387','#c50f1f','#b46905'];
+function avatarColor(name) {
+  let h = 0;
+  for (const c of (name || '')) h = (h * 31 + c.charCodeAt(0)) & 0xffff;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+
+function avatarHtml(name) {
+  return `<span class="avatar" style="background:${avatarColor(name)}">${initials(name)}</span>`;
+}
+
+function badgeHtml(status) {
+  return `<span class="badge badge-${status}">${status.charAt(0).toUpperCase() + status.slice(1)}</span>`;
+}
+
+// ── SVG icons ─────────────────────────────────────────────────────────────────
+const ICON_HOME = `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>`;
+const ICON_MS   = `<svg width="18" height="18" viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg"><rect x="1" y="1" width="9" height="9" fill="#f25022"/><rect x="11" y="1" width="9" height="9" fill="#7fba00"/><rect x="1" y="11" width="9" height="9" fill="#00a4ef"/><rect x="11" y="11" width="9" height="9" fill="#ffb900"/></svg>`;
+
+// ── Render: Setup ─────────────────────────────────────────────────────────────
+function renderSetup() {
+  const redirectUri = location.href.split('?')[0].split('#')[0];
+  document.getElementById('app').innerHTML = `
+    <div class="centred-layout">
+      <div class="centred-box">
+        <div class="app-icon">${ICON_HOME}</div>
+        <h1 style="font-size:22px;font-weight:700;margin-bottom:6px">WFH Rotation Tracker</h1>
+        <p style="color:var(--gray-600);font-size:14px;margin-bottom:24px">
+          Connect to Microsoft Teams Shifts to track who covers office duty on Wednesdays
+          and whether their compensatory WFH day has been used.
+        </p>
+
+        <details>
+          <summary>How to create an Azure App Registration (one-time setup)</summary>
+          <ol class="steps">
+            <li><span class="step-num">1</span><span>Sign in to <strong>portal.azure.com</strong> as a Global or Application Administrator.</span></li>
+            <li><span class="step-num">2</span><span>Go to <strong>Azure Active Directory &rarr; App registrations &rarr; New registration</strong>.</span></li>
+            <li><span class="step-num">3</span><span>Set any name (e.g. <em>WFH Rotation Tracker</em>). Under <strong>Redirect URI</strong> choose <strong>Single-page application (SPA)</strong> and enter:<br><code>${redirectUri}</code></span></li>
+            <li><span class="step-num">4</span><span>Click <strong>Register</strong>. Copy the <strong>Application (client) ID</strong> and <strong>Directory (tenant) ID</strong> shown on the Overview page.</span></li>
+            <li><span class="step-num">5</span><span>Go to <strong>API permissions &rarr; Add a permission &rarr; Microsoft Graph &rarr; Delegated</strong> and add all four:<br>
+              <code>User.Read</code> &nbsp;<code>Team.ReadBasic.All</code> &nbsp;<code>Schedule.Read.All</code> &nbsp;<code>TeamMember.Read.All</code>
+            </span></li>
+            <li><span class="step-num">6</span><span>Click <strong>Grant admin consent</strong> for your organisation (required for Schedule access).</span></li>
+          </ol>
+        </details>
+
+        ${S.error ? `<div class="alert alert-error">${S.error}</div>` : ''}
+
+        <form id="setup-form">
+          <div class="form-group">
+            <label class="form-label" for="inp-client">Application (Client) ID</label>
+            <input class="form-input" id="inp-client" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="${S.cfg.clientId || ''}" required autocomplete="off" spellcheck="false">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="inp-tenant">Directory (Tenant) ID</label>
+            <input class="form-input" id="inp-tenant" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="${S.cfg.tenantId || ''}" required autocomplete="off" spellcheck="false">
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%;padding:12px">Save and continue</button>
+        </form>
+      </div>
+    </div>`;
+
+  document.getElementById('setup-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    S.error = null;
+    S.cfg = {
+      ...S.cfg,
+      clientId: document.getElementById('inp-client').value.trim(),
+      tenantId: document.getElementById('inp-tenant').value.trim(),
+    };
+    saveCfg(S.cfg);
+    await initApp();
+  });
+}
+
+// ── Render: Sign-in ───────────────────────────────────────────────────────────
+function renderSignIn() {
+  document.getElementById('app').innerHTML = `
+    <div class="centred-layout">
+      <div class="centred-box narrow">
+        <div class="app-icon" style="margin:0 auto 20px">${ICON_HOME}</div>
+        <h1 style="font-size:20px;font-weight:700;margin-bottom:8px">WFH Rotation Tracker</h1>
+        <p style="color:var(--gray-600);font-size:14px;margin-bottom:28px">
+          Sign in with your Microsoft 365 account to read your team's Shifts schedule.
+        </p>
+        ${S.error ? `<div class="alert alert-error">${S.error}</div>` : ''}
+        <button id="signin-btn" class="btn btn-primary" style="width:100%;padding:12px;font-size:15px">
+          ${ICON_MS} Sign in with Microsoft
+        </button>
+        <button id="back-btn" class="btn btn-ghost btn-sm" style="width:100%;margin-top:10px">
+          Change app settings
+        </button>
+      </div>
+    </div>`;
+
+  document.getElementById('signin-btn').addEventListener('click', async () => {
+    S.error = null;
+    document.getElementById('signin-btn').disabled = true;
+    try {
+      const res = await S.msal.loginPopup({ scopes: SCOPES });
+      S.account = res.account;
+      await loadTeams();
+      if (S.teams.length === 1 && !S.cfg.teamId) {
+        S.cfg = { ...S.cfg, teamId: S.teams[0].id };
+        saveCfg(S.cfg);
+      }
+      if (S.cfg.teamId) await loadData();
+      else render();
+    } catch (err) {
+      S.error = err.message || 'Sign-in failed.';
+      render();
+    }
+  });
+
+  document.getElementById('back-btn').addEventListener('click', () => {
+    S.cfg = {}; saveCfg({}); render();
+  });
+}
+
+// ── Render: Team selection ────────────────────────────────────────────────────
+function renderTeamSelect() {
+  document.getElementById('app').innerHTML = `
+    <div class="centred-layout">
+      <div class="centred-box" style="max-width:440px">
+        <h2 style="margin-bottom:6px">Select your team</h2>
+        <p style="color:var(--gray-600);font-size:14px;margin-bottom:24px">
+          Pick the Microsoft Teams team whose Shifts schedule you want to track.
+        </p>
+        ${S.error ? `<div class="alert alert-error">${S.error}</div>` : ''}
+        <form id="team-form">
+          <div class="form-group">
+            <label class="form-label">Team</label>
+            <select class="form-input" id="team-sel">
+              <option value="">— select a team —</option>
+              ${S.teams.map(t => `<option value="${t.id}">${t.displayName}</option>`).join('')}
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary" style="width:100%">Continue</button>
+        </form>
+      </div>
+    </div>`;
+
+  document.getElementById('team-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const teamId = document.getElementById('team-sel').value;
+    if (!teamId) return;
+    S.cfg = { ...S.cfg, teamId };
+    saveCfg(S.cfg);
+    await loadData();
+  });
+}
+
+// ── Render: Settings panel ────────────────────────────────────────────────────
+function settingsPanelHtml() {
+  const offKws = (S.cfg.officeKeywords || DEFAULT_OFFICE_KWS).join(', ');
+  const wfhKws = (S.cfg.wfhKeywords    || DEFAULT_WFH_KWS).join(', ');
+  return `
+    <div class="overlay" id="overlay">
+      <div class="settings-panel">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:24px">
+          <h2>Settings</h2>
+          <button class="btn btn-sm btn-secondary" id="close-settings">Close</button>
+        </div>
+
+        <div class="section-heading">Team</div>
+        <div class="form-group">
+          <select class="form-input" id="s-team">
+            ${S.teams.map(t => `<option value="${t.id}" ${t.id === S.cfg.teamId ? 'selected' : ''}>${t.displayName}</option>`).join('')}
+          </select>
+          <div class="form-hint">Switching team reloads all data.</div>
+        </div>
+
+        <hr class="section-sep">
+        <div class="section-heading">Shift keyword detection</div>
+        <div class="alert alert-info" style="font-size:13px;margin-bottom:14px">
+          The app reads the <strong>display name</strong> and <strong>notes</strong> of each shift in Teams.
+          Enter the exact words your team uses in those fields.
+        </div>
+        <div class="form-group">
+          <label class="form-label">Office keywords (comma-separated)</label>
+          <input class="form-input" id="s-office" type="text" value="${offKws}">
+          <div class="form-hint">Shifts containing any of these words on a Wednesday = office duty.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">WFH / comp-day keywords (comma-separated)</label>
+          <input class="form-input" id="s-wfh" type="text" value="${wfhKws}">
+          <div class="form-hint">Shifts containing any of these words (Thu–Sun following week) = comp day used.</div>
+        </div>
+
+        <hr class="section-sep">
+        <div class="section-heading">How the tracker works</div>
+        <p style="font-size:13px;color:var(--gray-600);line-height:1.6">
+          Every Wednesday someone works from <strong>office</strong> they earn a comp WFH day.
+          That comp day must appear as a WFH shift between Thursday of the same week and
+          Sunday of the following week. If it does: <span class="badge badge-cleared">Cleared</span>.
+          If the window has passed without one: <span class="badge badge-overdue">Overdue</span>.
+          Otherwise: <span class="badge badge-pending">Pending</span>.
+        </p>
+
+        <hr class="section-sep">
+        <button class="btn btn-primary" style="width:100%" id="save-settings">Save &amp; reload data</button>
+        <button class="btn btn-ghost btn-sm" style="width:100%;margin-top:8px" id="reset-all">Reset all settings</button>
+      </div>
+    </div>`;
+}
+
+function wireSettings() {
+  document.getElementById('close-settings').addEventListener('click', () => { S.settingsOpen = false; render(); });
+  document.getElementById('overlay').addEventListener('click', e => {
+    if (e.target.id === 'overlay') { S.settingsOpen = false; render(); }
+  });
+  document.getElementById('save-settings').addEventListener('click', async () => {
+    S.cfg = {
+      ...S.cfg,
+      teamId:         document.getElementById('s-team').value,
+      officeKeywords: document.getElementById('s-office').value.split(',').map(s => s.trim()).filter(Boolean),
+      wfhKeywords:    document.getElementById('s-wfh').value.split(',').map(s => s.trim()).filter(Boolean),
+    };
+    saveCfg(S.cfg);
+    S.settingsOpen = false;
+    await loadData();
+  });
+  document.getElementById('reset-all').addEventListener('click', () => {
+    if (!confirm('Reset all settings? You will need to re-enter your Azure App credentials.')) return;
+    S.cfg = {}; saveCfg({}); S.account = null; S.settingsOpen = false; render();
+  });
+}
+
+// ── Render: Dashboard ─────────────────────────────────────────────────────────
+function renderDashboard() {
+  const pending  = S.rotation.filter(r => r.status === 'pending');
+  const overdue  = S.rotation.filter(r => r.status === 'overdue');
+  const cleared  = S.rotation.filter(r => r.status === 'cleared');
+  const tab      = S.activeTab;
+  const rows     = tab === 'pending' ? pending : tab === 'overdue' ? overdue : cleared;
+  const teamName = S.teams.find(t => t.id === S.cfg.teamId)?.displayName || 'Your Team';
+
+  const tableOrEmpty = rows.length === 0
+    ? `<div class="empty-state">
+        <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <p>${
+          tab === 'cleared' ? 'No cleared comp days in the tracked window yet.' :
+          tab === 'overdue' ? 'No overdue comp days — great!' :
+          'No pending comp days — everyone is up to date!'
+        }</p>
+      </div>`
+    : `<table class="rotation-table">
+        <thead>
+          <tr>
+            <th>Person</th>
+            <th>Office Wednesday</th>
+            <th>Comp WFH day</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map(r => `
+            <tr>
+              <td><div class="person-cell">${avatarHtml(r.userName)}<strong>${r.userName}</strong></div></td>
+              <td>${fmtDate(r.wednesdayDate)}</td>
+              <td>${
+                r.compDate
+                  ? fmtDate(r.compDate)
+                  : r.status === 'pending'
+                    ? `<span style="color:var(--gray-400)">Due by ${fmtDate(r.compDeadline)}</span>`
+                    : `<span style="color:var(--red)">None found in window</span>`
+              }</td>
+              <td>${badgeHtml(r.status)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`;
+
+  document.getElementById('app').innerHTML = `
+    <div class="app-header">
+      <div class="app-header-title">${ICON_HOME} WFH Rotation Tracker</div>
+      <div class="app-header-right">
+        <span style="opacity:.8;font-size:13px">${S.account?.name || ''}</span>
+        <button class="btn btn-sm header-btn" id="settings-btn">Settings</button>
+        <button class="btn btn-sm header-btn" id="signout-btn">Sign out</button>
+      </div>
+    </div>
+
+    <div class="main">
+      ${S.error ? `<div class="alert alert-error">${S.error} <button class="btn btn-sm btn-secondary" id="retry-btn" style="margin-left:8px">Retry</button></div>` : ''}
+
+      <div style="margin-bottom:22px">
+        <div style="font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--gray-600);margin-bottom:3px">Tracking team</div>
+        <div style="font-size:24px;font-weight:700">${teamName}</div>
+      </div>
+
+      <div class="summary-row">
+        <div class="summary-card">
+          <div class="summary-num num-pending">${pending.length}</div>
+          <div class="summary-label">Pending comp days</div>
+        </div>
+        <div class="summary-card">
+          <div class="summary-num num-overdue">${overdue.length}</div>
+          <div class="summary-label">Overdue (window closed)</div>
+        </div>
+        <div class="summary-card">
+          <div class="summary-num num-cleared">${cleared.length}</div>
+          <div class="summary-label">Cleared (last 6 weeks)</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Wednesday Office Rotation</div>
+          <button class="btn btn-sm btn-secondary" id="refresh-btn">Refresh</button>
+        </div>
+
+        <div class="tabs">
+          <div class="tab ${tab === 'pending' ? 'active' : ''}" data-tab="pending">Pending (${pending.length})</div>
+          <div class="tab ${tab === 'overdue' ? 'active' : ''}" data-tab="overdue">Overdue (${overdue.length})</div>
+          <div class="tab ${tab === 'cleared' ? 'active' : ''}" data-tab="cleared">Cleared (${cleared.length})</div>
+        </div>
+
+        ${tableOrEmpty}
+      </div>
+
+      <div class="footer-note">
+        Reads Microsoft Teams Shifts &middot; 6-week lookback &middot; Comp window: Thu same week – Sun following week
+      </div>
+    </div>
+
+    ${S.settingsOpen ? settingsPanelHtml() : ''}
+  `;
+
+  document.getElementById('settings-btn').addEventListener('click', () => { S.settingsOpen = true; render(); });
+  document.getElementById('signout-btn').addEventListener('click', async () => {
+    await S.msal.logoutPopup();
+    S.account = null; render();
+  });
+  document.getElementById('refresh-btn').addEventListener('click', loadData);
+  document.getElementById('retry-btn')?.addEventListener('click', loadData);
+  document.querySelectorAll('.tab[data-tab]').forEach(el =>
+    el.addEventListener('click', () => { S.activeTab = el.dataset.tab; render(); })
+  );
+  if (S.settingsOpen) wireSettings();
+}
+
+// ── Master render ──────────────────────────────────────────────────────────────
+function render() {
+  if (S.loading) {
+    document.getElementById('app').innerHTML = `<div class="loading-view"><div class="spinner"></div><span>${S.loadMsg}</span></div>`;
+    return;
+  }
+  if (!S.cfg.clientId || !S.cfg.tenantId) { renderSetup();     return; }
+  if (!S.account)                          { renderSignIn();    return; }
+  if (!S.cfg.teamId)                       { renderTeamSelect(); return; }
+  renderDashboard();
+}
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+async function initApp() {
+  if (!S.cfg.clientId || !S.cfg.tenantId) { render(); return; }
+  try {
+    S.msal = buildMsal(S.cfg);
+    await S.msal.initialize();
+    const redirectResult = await S.msal.handleRedirectPromise();
+    if (redirectResult) S.account = redirectResult.account;
+
+    if (!S.account) {
+      const accounts = S.msal.getAllAccounts();
+      if (accounts.length > 0) S.account = accounts[0];
+    }
+
+    if (S.account) {
+      await loadTeams();
+      if (!S.cfg.teamId && S.teams.length === 1) {
+        S.cfg = { ...S.cfg, teamId: S.teams[0].id };
+        saveCfg(S.cfg);
+      }
+      if (S.cfg.teamId) await loadData();
+      else render();
+    } else {
+      render();
+    }
+  } catch (err) {
+    S.error = err.message;
+    render();
+  }
+}
+
+initApp();
+</script>
+</body>
+</html>
